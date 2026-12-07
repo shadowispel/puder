@@ -240,7 +240,7 @@ select{background:#13233b;color:#fff;border:1px solid var(--line);border-radius:
   <div class="modal panel vstack" style="max-width:560px">
     <h2>2D-läget</h2>
     <p style="margin:0 0 10px;color:var(--dim)">Allt är 3D – men kameran sitter från sidan och du åker rakt fram i en oändlig backe. Flippa, spinn, grabba och glid på rails. Snöflingor ger bonus, stenar fäller dig!</p>
-    <button class="btn primary" data-act="side-free"><span>Fri åkning – oändligt</span></button>
+    <button class="btn primary" data-act="side-free"><span>Ett liv – en vurpa och det är slut</span></button>
     <button class="btn ice" data-act="side-chal"><span>Utmaning – 3 liv</span></button>
     <div id="side-best" style="color:var(--dim);font-size:13px"></div>
     <button class="btn small" data-act="back"><span>← Tillbaka</span></button>
@@ -1052,7 +1052,7 @@ class Run {
     const key = Math.floor(z / 6);
     for (let k = key - 1; k <= key + 1; k++) {
       const L = this.colliders.get(k); if (!L) continue;
-      for (const c of L) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < (c.r + 0.3) ** 2 && y < c.top) return c; }
+      for (const c of L) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < (c.r + (c.kind === 'rock' ? 0.15 : 0.3)) ** 2 && y < c.top) return c; }
     }
     return null;
   }
@@ -1280,8 +1280,9 @@ const RUN_DEFS = [
       for (let i = 0; i < 26; i++) {
         const s = 60 + r() * 1600, o = (r() * 2 - 1) * 40, x = X(o, s);
         if (!run.isClear(x, s, 8)) continue;
-        run.rocks.push({ x, s, sc: 1.2 + r() * 1.6, sink: 0.4 });
-        run.addCollider(x, s, 1.1, 1e9, 'rock');
+        const sc = 1.2 + r() * 1.6;
+        run.rocks.push({ x, s, sc, sink: 0.4 });
+        run.addCollider(x, s, 0.7 * sc, run.height(x, s) - 0.4 + 0.75 * sc, 'rock');
       }
     }
   },
@@ -1416,8 +1417,9 @@ function side2DExtend(run, toS) {
       const n = 1 + Math.floor(r() * (1 + d * 2));
       for (let i = 0; i < n; i++) {
         const rs = s + 22 + i * (12 + r() * 6), x = 0;
-        run.rocks.push({ x, s: rs, sc: 0.75 + r() * 0.2, sink: 0.25, obstacle: true });
-        run.addCollider(x, rs, 0.9, 1e9, 'rock');
+        const sc = 0.75 + r() * 0.2;
+        run.rocks.push({ x, s: rs, sc, sink: 0.25, obstacle: true });
+        run.addCollider(x, rs, 0.45 * sc, run.height(x, rs) - 0.25 + 0.7 * sc, 'rock');
         run.addToken(0, rs, 2.6);
       }
       end = s + 30 + n * 18;
@@ -3153,7 +3155,7 @@ class Player {
   }
   // ---------------- kollisioner & vurpor ----------------
   checkCollide() {
-    const c = this.run.collide(this.p.x, this.p.z, this.p.y + 0.5);
+    const c = this.run.collide(this.p.x, this.p.z, this.p.y + 0.05);
     if (c) { this.v.multiplyScalar(-0.15); this.doCrash(c.kind === 'tree' ? 'Rakt in i ett träd!' : 'Stenen vann!'); return true; }
     return false;
   }
@@ -3561,7 +3563,7 @@ const UI = {
     if (name === 'profile') Social.buildProfile();
     if (name === 'title') Social.refreshChip();
     if (name === 'map') this.refreshMap();
-    if (name === 'side') $('side-best').textContent = `Rekord: fri åkning ${fmt(Save.side.free || 0)} · utmaning ${fmt(Save.side.chal || 0)}`;
+    if (name === 'side') $('side-best').textContent = `Rekord: fri åkning ${fmt(Save.side.free || 0)} (ett liv) · utmaning ${fmt(Save.side.chal || 0)}`;
     Game.onScreen(name);
   },
   back() {
@@ -4038,7 +4040,7 @@ const Game = {
     pl.reset(r, r.is2D ? 20 : 4, r.centerAt(r.is2D ? 20 : 4), r.is2D ? 8 : 0.5);
     pl.score.reset();
     pl.skier.root.visible = true; FX.blob.visible = true;
-    this.runTime = 0; this.tokensGot = 0; this.newTokens = 0; this.ts = 1; this.slowT = 0;
+    this.runTime = 0; this.tokensGot = 0; this.newTokens = 0; this.ts = 1; this.slowT = 0; this.endTimer = 0;
     this.scenery.update(pl.p.z, true);
     this.cam.mode = this.cam.mode || 0;
     this.cam.dir.set(0, 0, 1); this.cam.snap(pl, r);
@@ -4079,9 +4081,9 @@ const Game = {
     if (sc > (Save.side[k] || 0)) { Save.side[k] = sc; persist(); }
   },
   onCrash() {
-    if (this.mode === 'side' && this.side.mode === 'chal') {
-      this.side.lives--;
-      if (this.side.lives <= 0) { this.endTimer = 1.6; }
+    if (this.mode === 'side') {
+      if (this.side.mode === 'chal') { this.side.lives--; if (this.side.lives <= 0) this.endTimer = 1.6; }
+      else this.endTimer = 1.6; // fri åkning: en vurpa och åket är slut
     }
   },
   finish() {
@@ -4113,7 +4115,7 @@ const Game = {
     if (this.mode === 'side') {
       this.saveSide();
       const soc = Social.onResults(r, sc.total, { tokens: this.tokensGot, dist: pl.p.z, mode: this.side.mode });
-      UI.showResults({ id: 'side-' + this.side.mode, name: '2D-läget', social: soc, title: this.side.mode === 'chal' ? 'Slut på liv!' : '2D-läget', score: sc.total, newBest: false,
+      UI.showResults({ id: 'side-' + this.side.mode, name: '2D-läget', social: soc, title: this.side.mode === 'chal' ? 'Slut på liv!' : 'Vurpa – åket är slut!', score: sc.total, newBest: false,
         stats: [['meter', Math.round(pl.p.z)], ['snöflingor', this.tokensGot], ['tricks', sc.list.length], ['längsta line', fmt(sc.maxLine)]],
         tricks: [...sc.list].sort((a, b) => b.pts - a.pts).slice(0, 12), next: `Rekord: ${fmt(Save.side[this.side.mode] || 0)}` });
       this.state = 'results'; HUD.hide(); return;
